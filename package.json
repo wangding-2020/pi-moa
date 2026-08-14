@@ -1,0 +1,17 @@
+{
+  "name": "pi-moa",
+  "version": "0.2.0",
+  "description": "Mixture of Agents for pi: run multiple high-intelligence reference models in parallel, then synthesize with a main model that keeps full conversation context.",
+  "keywords": ["pi-package", "moa", "mixture-of-agents"],
+  "license": "MIT",
+  "files": ["extensions/", "skills/", "README.md"],
+  "pi": {
+    "extensions": ["./extensions"],
+    "skills": ["./skills"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}
