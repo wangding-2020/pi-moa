@@ -13,6 +13,8 @@ Hermes Agent's MOA workflow as a slash command.
   aggregator.
 - Models and auth are **reused from pi's existing configuration** — the config
   file stores only `provider/model` identifiers, never API keys.
+- **Optional auto mode** (`/moa-auto`): when enabled, *every* message you type
+  runs through the MOA pipeline automatically — no need to prefix `/moa`.
 
 ## Install
 
@@ -37,6 +39,7 @@ you opt to pin a fixed one). Config is written to `~/.pi/agent/moa.json`.
 /moa delete <name>        delete a preset
 /moa status               show config + current model
 /moa set-main <p>/<m>     pin a fixed main model (default: follow UI model)
+/moa-auto                 toggle auto mode (every message runs MOA)
 ```
 
 ## Config
@@ -72,6 +75,12 @@ v1 — pi governs the main model's token budget).
   current UI-selected model (`ctx.model`) — no model switching and no restore.
   Only when a fixed `aggregator` is configured does MOA temporarily switch to it
   and then restore.
+- **Auto mode.** `/moa-auto` toggles a persistent "every message runs MOA"
+  state. It intercepts interactive input (pi's `input` event,
+  `source === "interactive"`) and rewrites it into the MOA message before the
+  agent loop. Slash commands and `/moa`'s internal `sendUserMessage` calls are
+  unaffected, so there is no double fan-out. The status bar shows
+  `MOA 自动：开` while active.
 - **Path B (command-driven).** No custom provider is registered. Reference and
   summary calls resolve auth via pi's normal mechanism, with dual-path
   compatibility: pi 0.84+ uses `ctx.modelRegistry.complete(...)`; pi 0.81.x
@@ -110,3 +119,5 @@ v1 — pi governs the main model's token budget).
 6. A single reference auth failure does not abort the flow.
 7. `reference_max_tokens` truncation is honored.
 8. Print/rpc mode yields a clear guidance message instead of silent failure.
+9. `/moa-auto` toggles auto mode on/off; while on, plain messages run MOA and
+   the status bar shows the state.

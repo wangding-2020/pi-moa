@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { complete as compatComplete } from "@earendil-works/pi-ai/compat";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { buildSessionContext, DynamicBorder, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Container, type SelectItem, SelectList, Text } from "@earendil-works/pi-tui";
 
@@ -59,6 +59,9 @@ interface Preset {
 interface MoaConfig {
   default_preset?: string;
   presets: Record<string, Preset>;
+  /** Toggle for "auto" mode: every interactive message runs the MOA pipeline
+   *  (reference fan-out + main model) automatically. */
+  auto_mode?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -114,7 +117,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	}
 
 	function findModel(
-		ctx: ExtensionCommandContext,
+		ctx: ExtensionContext,
 		provider: string,
 		model: string,
 	): Model<any> | undefined {
@@ -295,7 +298,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	 * 双路径兼容：pi 0.84+ 走 registry.complete；pi 0.81.x 走 compat + getApiKeyAndHeaders。
 	 */
 	async function callModelOnce(
-		ctx: ExtensionCommandContext,
+		ctx: ExtensionContext,
 		model: Model<any>,
 		prompt: string,
 		opts: { maxTokens: number; temperature?: number; reasoningEffort?: string },
@@ -349,7 +352,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	}
 
 	async function callReference(
-		ctx: ExtensionCommandContext,
+		ctx: ExtensionContext,
 		ref: RefModel,
 		prompt: string,
 		maxTokens: number,
@@ -385,7 +388,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	}
 
 	/** 从 session 提取 user/assistant 逐条历史文本（经 buildSessionContext 处理 compaction）。 */
-	function extractHistoryText(ctx: ExtensionCommandContext): string {
+	function extractHistoryText(ctx: ExtensionContext): string {
 		try {
 			const entries = ctx.sessionManager.getEntries();
 			const sessionCtx = buildSessionContext(entries, ctx.sessionManager.getLeafId());
@@ -411,7 +414,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	 * 无历史返回 undefined；总结失败返回 undefined（降级为仅用用户 prompt，不阻断 MOA）。
 	 */
 	async function buildConversationSummary(
-		ctx: ExtensionCommandContext,
+		ctx: ExtensionContext,
 		model: Model<any>,
 	): Promise<string | undefined> {
 		const history = extractHistoryText(ctx);
@@ -545,6 +548,46 @@ export default function moaExtension(pi: ExtensionAPI) {
 		pi.sendUserMessage(assembled);
 	}
 
+	/**
+	 * 自动模式核心：复用总结 + 参考模型并行 fan-out，返回组装好的消息文本。
+	 * 参考模型全部失败时返回 undefined（调用方降级为普通对话）。
+	 */
+	async function runAutoFanout(
+		ctx: ExtensionContext,
+		prompt: string,
+		preset: Preset,
+	): Promise<string | undefined> {
+		const refs = preset.reference_models.slice(0, MAX_REF_MODELS);
+		const maxTokens = preset.reference_max_tokens ?? DEFAULT_REF_MAX_TOKENS;
+
+		// 自动模式主模型始终是当前界面模型；有鉴权时才做上下文总结。
+		const mainModel = ctx.model;
+		let summary: string | undefined;
+		if (mainModel && ctx.modelRegistry.hasConfiguredAuth(mainModel)) {
+			summary = await buildConversationSummary(ctx, mainModel);
+		}
+		const refPrompt = summary
+			? `【对话背景总结】\n${summary}\n\n【用户当前问题】\n${prompt}`
+			: prompt;
+
+		const settled = await Promise.allSettled(
+			refs.map((ref) => callReference(ctx, ref, refPrompt, maxTokens, preset.reference_temperature)),
+		);
+		const results = settled.map((s, i) => ({
+			ref: refs[i],
+			res:
+				s.status === "fulfilled"
+					? s.value
+					: {
+							ok: false as const,
+							error: s.reason instanceof Error ? s.reason.message : String(s.reason),
+						},
+		}));
+		const okCount = results.filter((r) => r.res.ok).length;
+		if (okCount === 0) return undefined;
+		return assembleMessage(prompt, results);
+	}
+
 	// ------------------------------------------------------- config bootstrap
 
 	async function ensureConfig(ctx: ExtensionCommandContext): Promise<Preset | null> {
@@ -583,6 +626,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 			"/moa delete <name>       删除预设",
 			"/moa status              显示当前配置与模型",
 			"/moa set-main <p>/<m>    设置固定主输出模型（默认跟随界面模型）",
+			"/moa-auto                切换 MOA 自动模式（每条消息都走 MOA）",
 		];
 		ctx.ui.notify(lines.join("\n"), "info");
 	}
@@ -757,6 +801,32 @@ export default function moaExtension(pi: ExtensionAPI) {
 		},
 	});
 
+	// Toggle MOA "auto" mode: when on, every interactive message goes through the
+	// MOA pipeline (reference fan-out + main model). Run again to turn it off.
+	pi.registerCommand("moa-auto", {
+		description: "切换 MOA 自动模式（开启后每条消息都走 MOA，再次输入关闭）",
+		handler: async (_args, ctx) => {
+			const cfg: MoaConfig = loadConfig() ?? { presets: {} };
+			const enabling = !cfg.auto_mode;
+			cfg.auto_mode = enabling;
+			saveConfig(cfg);
+
+			if (enabling) {
+				const preset = cfg.presets[cfg.default_preset ?? DEFAULT_PRESET_NAME];
+				ctx.ui.setStatus("moa-auto", "MOA 自动：开");
+				ctx.ui.notify(
+					preset && preset.reference_models.length > 0
+						? "MOA 自动模式已开启：之后每条消息都会先并行咨询参考模型。再次输入 /moa-auto 关闭。"
+						: "MOA 自动模式已开启，但尚未配置参考模型，请先 /moa configure。再次输入 /moa-auto 关闭。",
+					"info",
+				);
+			} else {
+				ctx.ui.setStatus("moa-auto", undefined);
+				ctx.ui.notify("MOA 自动模式已关闭。", "info");
+			}
+		},
+	});
+
 	// ------------------------------------------------------------- lifecycle
 
 	// Restore the pre-MOA model once the MOA turn fully settles (U5). `agent_settled`
@@ -775,8 +845,39 @@ export default function moaExtension(pi: ExtensionAPI) {
 		}
 	});
 
-	// Reset in-memory state when a new session starts (U7).
-	pi.on("session_start", () => {
+	// 自动模式：拦截交互输入，把普通消息改写为 MOA 组装消息（参考模型并行 + 主模型）。
+	// 只处理 source === "interactive"：斜杠命令在到达这里前已被命令处理器接管，
+	// 而 /moa 命令内部用 sendUserMessage（source === "extension"）发送的组装消息
+	// 不会再次触发 fan-out，从而避免双重 MOA。
+	pi.on("input", async (event, ctx) => {
+		if (event.source !== "interactive") return;
+		const cfg = loadConfig();
+		if (!cfg?.auto_mode) return;
+		const prompt = event.text.trim();
+		if (!prompt) return;
+		const preset = cfg.presets[cfg.default_preset ?? DEFAULT_PRESET_NAME];
+		if (!preset || preset.reference_models.length === 0) return;
+
+		ctx.ui.setStatus("moa-auto", "MOA 自动：参考模型生成中…");
+		try {
+			const assembled = await runAutoFanout(ctx, prompt, preset);
+			if (!assembled) {
+				ctx.ui.notify("MOA 自动：参考模型全部调用失败，本次按普通对话处理。", "warning");
+				return;
+			}
+			return { action: "transform" as const, text: assembled, images: event.images };
+		} finally {
+			ctx.ui.setStatus("moa-auto", "MOA 自动：开");
+		}
+	});
+
+	// Reset in-memory state when a new session starts (U7), and restore the
+	// auto-mode status indicator if it is enabled in config.
+	pi.on("session_start", (_event, ctx) => {
 		pendingRestore = undefined;
+		const cfg = loadConfig();
+		if (cfg?.auto_mode) {
+			ctx.ui.setStatus("moa-auto", "MOA 自动：开");
+		}
 	});
 }

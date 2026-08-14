@@ -7,6 +7,8 @@ Nous Research Hermes Agent 的 MOA 工作流。
 - **1 个主模型**接收带标签的参考意见 + 完整对话历史，正常作答并可使用工具。
   默认就是**当前界面选择的模型**；也可以选择固定一个聚合器。
 - 模型与鉴权**复用 pi 已有配置**——配置文件只存 `provider/model` 标识，绝不存 API 密钥。
+- **可选自动模式**（`/moa-auto`）：开启后，你输入的**每一条**消息都会自动走
+  MOA 流程，无需再每次打 `/moa`。
 
 ## 安装
 
@@ -30,6 +32,7 @@ pi install ./moa
 /moa delete <名称>        删除一个预设
 /moa status               显示配置与当前模型
 /moa set-main <p>/<m>     设置固定主输出模型（默认跟随界面模型）
+/moa-auto                 切换自动模式（每条消息都走 MOA）
 ```
 
 ## 配置
@@ -63,6 +66,10 @@ token 预算由 pi 管理）。
 - **主模型跟随界面。** 默认情况下主输出模型就是当前界面模型（`ctx.model`），
   不切换、不恢复。只有配置了固定 `aggregator` 时，MOA 才会临时切换并在
   结束后恢复。
+- **自动模式。** `/moa-auto` 切换一个持久的「每条消息都走 MOA」状态。它通过
+  pi 的 `input` 事件（`source === "interactive"`）在 agent 循环前把普通输入
+  改写成 MOA 消息。斜杠命令与 `/moa` 内部 `sendUserMessage` 的调用不受影响，
+  因此不会双重 fan-out。开启时状态栏显示 `MOA 自动：开`。
 - **路径 B（命令驱动）。** 不注册自定义 provider。参考调用与总结调用通过 pi
   的正常机制解析鉴权，并做了双路径兼容：pi 0.84+ 走
   `ctx.modelRegistry.complete(...)`；pi 0.81.x 回退到 `getApiKeyAndHeaders()`
@@ -96,3 +103,4 @@ token 预算由 pi 管理）。
 6. 单个参考模型鉴权失败不会中止整个流程。
 7. `reference_max_tokens` 截断生效。
 8. print/rpc 模式给出明确提示而非静默失败。
+9. `/moa-auto` 能开/关自动模式；开启时普通消息走 MOA，状态栏显示当前状态。

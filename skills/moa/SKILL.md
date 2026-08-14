@@ -36,6 +36,7 @@ normal tool access.
 | `/moa delete <name>` | Delete a preset (with confirmation) |
 | `/moa status` | Show current config and model |
 | `/moa set-main <provider>/<model>` | Pin a fixed main model (default: follow the UI model) |
+| `/moa-auto` | Toggle auto mode (every message runs MOA; status shown in the bar) |
 
 ## When to use /moa
 
@@ -83,6 +84,9 @@ main output model.
 
 ## Notes / limitations
 
+- `/moa-auto` turns on persistent auto mode: every interactive message runs the
+  MOA pipeline. It intercepts input via pi's `input` event and does not affect
+  slash commands or `/moa`'s internal sends.
 - The main model is the current UI model by default; a fixed `aggregator` is
   optional.
 - Reference models do not see raw history or tools. In multi-turn sessions they
