@@ -1,6 +1,6 @@
 {
   "name": "pi-moa",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Mixture of Agents for pi: run multiple high-intelligence reference models in parallel, then synthesize with a main model that keeps full conversation context.",
   "keywords": ["pi-package", "moa", "mixture-of-agents"],
   "license": "Apache-2.0",
