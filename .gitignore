@@ -3,6 +3,5 @@ node_modules/
 *.log
 .DS_Store
 
-# 本地私有（项目级系统提示词 + 本机笔记）
+# 本地私有（项目级系统提示词，不提交）
 AGENTS.md
-.pi/
