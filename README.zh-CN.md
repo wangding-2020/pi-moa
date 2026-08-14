@@ -1,5 +1,7 @@
 # pi-moa
 
+> [English](./README.md) · [Gitee 仓库](https://gitee.com/zhuli2/pi-moa) · [npm](https://www.npmjs.com/package/pi-moa)
+
 面向 [pi](https://pi.dev) 的 Mixture of Agents（MOA）扩展，以斜杠命令的形式复刻
 Nous Research Hermes Agent 的 MOA 工作流。
 
@@ -61,7 +63,7 @@ pi install ./moa
 `reasoning_effort`（每个参考槽位）、`max_tokens`（v1 保留未启用——主模型的
 token 预算由 pi 管理）。
 
-## 行为说明与限制（v0.2.0）
+## 行为说明与限制（v0.3.0）
 
 - **主模型跟随界面。** 默认情况下主输出模型就是当前界面模型（`ctx.model`），
   不切换、不恢复。只有配置了固定 `aggregator` 时，MOA 才会临时切换并在

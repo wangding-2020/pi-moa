@@ -19,13 +19,33 @@
  * Config file: ~/.pi/agent/moa.json  (global; see README for the schema)
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { complete as compatComplete } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { buildSessionContext, DynamicBorder, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Container, type SelectItem, SelectList, Text } from "@earendil-works/pi-tui";
+
+// ---------------------------------------------------------------------------
+// Debug log — appended to ~/.pi/agent/moa-debug.log so reference-model failures
+// are diagnosable even when pi's TUI swallows console output. Remove when stable.
+// ---------------------------------------------------------------------------
+function moaLog(...parts: unknown[]): void {
+  if (!process.env.MOA_DEBUG) return;
+  try {
+    const line = parts
+      .map((p) => {
+        if (typeof p === "string") return p;
+        if (p instanceof Error) return `${p.message}\n${p.stack ?? ""}`;
+        return JSON.stringify(p);
+      })
+      .join(" ");
+    appendFileSync(join(getAgentDir(), "moa-debug.log"), `[${new Date().toISOString()}] ${line}\n`);
+  } catch {
+    /* ignore */
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Config types (mirror Hermes' moa config section; identifiers only, no keys)
@@ -306,6 +326,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 		const context = {
 			messages: [{ role: "user" as const, content: prompt, timestamp: Date.now() }],
 		};
+		moaLog("callModelOnce", `${model.provider}/${model.id}`, `api=${(model as any).api}`, `promptLen=${prompt.length}`, `maxTokens=${opts.maxTokens}`);
 
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), REF_TIMEOUT_MS);
@@ -319,11 +340,13 @@ export default function moaExtension(pi: ExtensionAPI) {
 			//   - pi 0.81.x: the facade has no complete(); resolve auth manually and use the
 			//     pi-ai compat dispatcher (same pattern as the official summarize example).
 			const registry = ctx.modelRegistry as any;
+			moaLog(`registry.complete 类型: ${typeof registry.complete}`);
 			let result: AssistantMessage;
 			if (typeof registry.complete === "function") {
 				result = await registry.complete(model, context, options);
 			} else {
 				const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+				moaLog("getApiKeyAndHeaders:", JSON.stringify({ ok: auth.ok, apiKeyLen: (auth as any).apiKey?.length ?? 0, hasHeaders: !!(auth as any).headers, hasEnv: !!(auth as any).env, error: (auth as any).error }));
 				if (!auth.ok) return { ok: false, error: auth.error };
 				if (!auth.apiKey && !auth.headers) {
 					return { ok: false, error: `模型 ${modelLabel(model)} 无可用鉴权（apiKey/headers 均为空）` };
@@ -337,9 +360,11 @@ export default function moaExtension(pi: ExtensionAPI) {
 			}
 
 			const text = extractText(result);
-			if (!text) return { ok: false, error: "模型返回空内容" };
+			moaLog("调用返回:", `stopReason=${result.stopReason}`, `textLen=${text.length}`, `errMsg=${(result as any).errorMessage ?? "无"}`);
+			if (!text) return { ok: false, error: `模型返回空内容（stopReason=${result.stopReason}）` };
 			return { ok: true, text };
 		} catch (err) {
+			moaLog("调用异常:", `${model.provider}/${model.id}`, err);
 			const reason = controller.signal.aborted
 				? `超时（${REF_TIMEOUT_MS}ms）`
 				: err instanceof Error
@@ -386,11 +411,13 @@ export default function moaExtension(pi: ExtensionAPI) {
 		if (!ctx.modelRegistry.hasConfiguredAuth(model)) {
 			return { ok: false, error: `模型 ${labelOf(ref)} 无已配置鉴权（请 /login ${ref.provider}）` };
 		}
-		return callModelOnce(ctx, model, buildReferencePrompt(prompt), {
+		const res = await callModelOnce(ctx, model, buildReferencePrompt(prompt), {
 			maxTokens,
 			temperature,
 			reasoningEffort: ref.reasoning_effort,
 		});
+		moaLog("callReference 结果:", labelOf(ref), res.ok ? `成功(${res.text.length}字)` : `失败: ${res.error}`);
+		return res;
 	}
 
 	// ---------------------------------------------- context summary (FR-3)
@@ -580,6 +607,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	): Promise<string | undefined> {
 		const refs = preset.reference_models.slice(0, MAX_REF_MODELS);
 		const maxTokens = preset.reference_max_tokens ?? DEFAULT_REF_MAX_TOKENS;
+		moaLog("runAutoFanout 开始:", `refs=${refs.map((r) => `${r.provider}/${r.model}`).join(",")}`, `主模型=${ctx.model?.provider}/${ctx.model?.id}`, `maxTokens=${maxTokens}`);
 
 		// 自动模式主模型始终是当前界面模型；有鉴权时才做上下文总结。
 		const mainModel = ctx.model;
@@ -605,7 +633,14 @@ export default function moaExtension(pi: ExtensionAPI) {
 						},
 		}));
 		const okCount = results.filter((r) => r.res.ok).length;
-		if (okCount === 0) return undefined;
+		moaLog("runAutoFanout 结果:", `ok=${okCount}/${results.length}`, results.map((r) => `${labelOf(r.ref)}=${r.res.ok ? "成功" : r.res.error}`).join(" | "));
+		if (okCount === 0) {
+			const details = results
+				.map((r) => (r.res.ok ? `• ${labelOf(r.ref)}：未知错误` : `• ${labelOf(r.ref)}：${r.res.error}`))
+				.join("\n");
+			ctx.ui.notify(`MOA 自动：全部参考模型调用失败，本次按普通对话处理。\n${details}`, "error");
+			return undefined;
+		}
 		return assembleMessage(prompt, results);
 	}
 
@@ -878,14 +913,12 @@ export default function moaExtension(pi: ExtensionAPI) {
 		if (!prompt) return;
 		const preset = cfg.presets[cfg.default_preset ?? DEFAULT_PRESET_NAME];
 		if (!preset || preset.reference_models.length === 0) return;
+		moaLog("auto 输入触发:", `source=${event.source}`, `textLen=${prompt.length}`);
 
 		ctx.ui.setStatus("moa-auto", "MOA 自动：参考模型生成中…");
 		try {
 			const assembled = await runAutoFanout(ctx, prompt, preset);
-			if (!assembled) {
-				ctx.ui.notify("MOA 自动：参考模型全部调用失败，本次按普通对话处理。", "warning");
-				return;
-			}
+			if (!assembled) return; // runAutoFanout 已 notify 具体错误
 			return { action: "transform" as const, text: assembled, images: event.images };
 		} finally {
 			ctx.ui.setStatus("moa-auto", "MOA 自动：开");

@@ -1,6 +1,6 @@
 # pi-moa
 
-> [中文文档](./README.zh-CN.md)
+> [中文文档](./README.zh-CN.md) · [Gitee 仓库](https://gitee.com/zhuli2/pi-moa) · [npm](https://www.npmjs.com/package/pi-moa)
 
 Mixture of Agents (MOA) for [pi](https://pi.dev), recreating Nous Research
 Hermes Agent's MOA workflow as a slash command.
@@ -69,7 +69,7 @@ Other optional per-preset fields: `reference_temperature`,
 `reasoning_effort` (per reference slot), `max_tokens` (reserved; not applied in
 v1 — pi governs the main model's token budget).
 
-## Behavior notes & limitations (v0.2.0)
+## Behavior notes & limitations (v0.3.0)
 
 - **Main model follows the UI.** By default the main output model is your
   current UI-selected model (`ctx.model`) — no model switching and no restore.
