@@ -1,10 +1,12 @@
 # pi-moa
 
+> [中文文档](./README.zh-CN.md)
+
 Mixture of Agents (MOA) for [pi](https://pi.dev), recreating Nous Research
 Hermes Agent's MOA workflow as a slash command.
 
-- **2 high-intelligence reference models** run in parallel, each seeing only the
-  single user message (single-turn context, no tools, no system prompt).
+- **1–3 high-intelligence reference models** run in parallel, each seeing only a
+  single-turn context (no tools, no system prompt).
 - **1 main model (aggregator)** receives the labeled reference opinions plus the
   full conversation history, and answers normally with tool access.
 - Models and auth are **reused from pi's existing configuration** — the config
@@ -13,6 +15,8 @@ Hermes Agent's MOA workflow as a slash command.
 ## Install
 
 ```bash
+pi install npm:pi-moa
+# or install from a local path during development
 pi install ./moa
 # or copy into ~/.pi/agent/extensions/ + ~/.pi/agent/skills/
 ```
@@ -56,7 +60,7 @@ Optional per-preset fields: `reference_temperature`,
 `reasoning_effort` (per reference slot), `max_tokens` (reserved; not applied in
 v1 — pi governs the main model's token budget).
 
-## Behavior notes & limitations (v0.1)
+## Behavior notes & limitations (v0.2.0)
 
 - **Path B (command-driven).** No custom provider is registered. Reference and
   summary calls resolve auth via pi's normal mechanism, with dual-path
