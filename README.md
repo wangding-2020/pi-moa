@@ -16,6 +16,33 @@ Hermes Agent's MOA workflow as a slash command.
 - **Optional auto mode** (`/moa-auto`): when enabled, *every* message you type
   runs through the MOA pipeline automatically — no need to prefix `/moa`.
 
+## What it does
+
+One `/moa <prompt>` runs in two stages:
+
+1. **Fan-out.** Each reference model (1–3) gets a single-turn context — the
+   current user message only, plus a short conversation summary on multi-turn
+   sessions. No tools, no system prompt, no history. They answer independently
+   and in parallel.
+2. **Aggregation.** The main model receives every reference answer (labeled by
+   source) together with the full conversation history, then produces the final
+   response — with normal tool access, exactly like a regular turn.
+
+The main model defaults to your current UI-selected model; set `aggregator` to
+pin a fixed one.
+
+### Why it helps
+
+- **Cross-checks one model's blind spots.** Independent models give
+  complementary or conflicting first-pass opinions, which is more signal for the
+  aggregator than a single model reasoning alone.
+- **More robust on hard or ambiguous questions.** Multiple angles reduce the
+  chance of a confident-but-wrong single-model answer.
+- **Second opinions without manual effort.** No need to paste the prompt into
+  several separate chats — one command fans out and converges automatically.
+- **No extra setup.** Reference models reuse models already configured in pi;
+  the config file stores only `provider`/`model` identifiers, never keys.
+
 ## Install
 
 ```bash
@@ -81,11 +108,6 @@ v1 — pi governs the main model's token budget).
   agent loop. Slash commands and `/moa`'s internal `sendUserMessage` calls are
   unaffected, so there is no double fan-out. The status bar shows
   `MOA 自动：开` while active.
-- **Path B (command-driven).** No custom provider is registered. Reference and
-  summary calls resolve auth via pi's normal mechanism, with dual-path
-  compatibility: pi 0.84+ uses `ctx.modelRegistry.complete(...)`; pi 0.81.x
-  falls back to `getApiKeyAndHeaders()` + `@earendil-works/pi-ai/compat`
-  (the official `summarize` example pattern). The same code runs on both.
 - **Scrollable picker.** The config wizard uses a scrollable `SelectList`
   (max 10 visible + `(n/total)` indicator) instead of `ctx.ui.select`, so long
   model lists no longer overflow the window.
@@ -107,17 +129,3 @@ v1 — pi governs the main model's token budget).
   first, or edit `~/.pi/agent/moa.json` by hand.
 - **Prompt-cache interaction** (U8) and **no file locking** on concurrent
   `moa.json` writes are not addressed in v1.
-
-## Verification checklist (acceptance criteria)
-
-1. `pi install <path>` → `/moa` works; normal conversation unchanged.
-2. First `/moa` (no config) launches wizard; config file has no keys.
-3. `/moa <prompt>` shows reference progress, then main-model output with
-   labeled reference sections.
-4. Multi-turn: history is visible to the main model.
-5. `list` / `configure` / `delete` / `status` behave as documented.
-6. A single reference auth failure does not abort the flow.
-7. `reference_max_tokens` truncation is honored.
-8. Print/rpc mode yields a clear guidance message instead of silent failure.
-9. `/moa-auto` toggles auto mode on/off; while on, plain messages run MOA and
-   the status bar shows the state.
