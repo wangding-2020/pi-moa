@@ -351,6 +351,27 @@ export default function moaExtension(pi: ExtensionAPI) {
 		}
 	}
 
+	/**
+	 * 参考模型提示词包装：声明其无联网/工具能力，要求对不确定知识点明确说明，
+	 * 避免参考模型凭空编造（例如写游戏 mod 时瞎编 API/版本号/路径）误导主模型。
+	 */
+	function buildReferencePrompt(prompt: string): string {
+		return [
+			"你是一个 Mixture of Agents（MOA）流程中的参考模型，正在为主模型提供参考意见。",
+			"",
+			"重要约束（务必遵守）：",
+			"1. 你没有网络搜索、联网查询或任何工具能力，只能基于已有训练知识回答。",
+			"2. 凡涉及需要联网核实的事实（如游戏/mod 的当前版本、API 签名、文件路径、",
+			"   参数名、配置项、第三方库用法等），若你没有把握，必须在回复中明确说明",
+			"   「这一点我不确定，建议联网核实」，不要凭空编造。",
+			"3. 不要为了显得确定而编造函数名、文件路径、版本号、参数或示例代码。",
+			"4. 把「有把握的部分」与「需联网核实的部分」分开陈述，便于主模型判断取舍。",
+			"",
+			"用户的问题如下：",
+			prompt,
+		].join("\n");
+	}
+
 	async function callReference(
 		ctx: ExtensionContext,
 		ref: RefModel,
@@ -365,7 +386,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 		if (!ctx.modelRegistry.hasConfiguredAuth(model)) {
 			return { ok: false, error: `模型 ${labelOf(ref)} 无已配置鉴权（请 /login ${ref.provider}）` };
 		}
-		return callModelOnce(ctx, model, prompt, {
+		return callModelOnce(ctx, model, buildReferencePrompt(prompt), {
 			maxTokens,
 			temperature,
 			reasoningEffort: ref.reasoning_effort,
