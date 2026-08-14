@@ -7,8 +7,10 @@ Hermes Agent's MOA workflow as a slash command.
 
 - **1–3 high-intelligence reference models** run in parallel, each seeing only a
   single-turn context (no tools, no system prompt).
-- **1 main model (aggregator)** receives the labeled reference opinions plus the
-  full conversation history, and answers normally with tool access.
+- **1 main model** receives the labeled reference opinions plus the full
+  conversation history, and answers normally with tool access. By default this
+  is your **current UI-selected model**; you can optionally pin a fixed
+  aggregator.
 - Models and auth are **reused from pi's existing configuration** — the config
   file stores only `provider/model` identifiers, never API keys.
 
@@ -22,8 +24,8 @@ pi install ./moa
 ```
 
 Then run `/moa` once in an interactive terminal to complete the first-run wizard
-(pick 1–3 reference models + 1 main model). Config is written to
-`~/.pi/agent/moa.json`.
+(pick 1–3 reference models; the main model follows your current UI model unless
+you opt to pin a fixed one). Config is written to `~/.pi/agent/moa.json`.
 
 ## Usage
 
@@ -34,7 +36,7 @@ Then run `/moa` once in an interactive terminal to complete the first-run wizard
 /moa configure [name]     interactive create/edit (default: "default")
 /moa delete <name>        delete a preset
 /moa status               show config + current model
-/moa set-main <p>/<m>     set default preset's main model and switch
+/moa set-main <p>/<m>     pin a fixed main model (default: follow UI model)
 ```
 
 ## Config
@@ -56,12 +58,20 @@ Then run `/moa` once in an interactive terminal to complete the first-run wizard
 }
 ```
 
-Optional per-preset fields: `reference_temperature`,
+The `aggregator` field is **optional**. When omitted, MOA uses your current
+UI-selected model as the main output model (no model switching, no restore); set
+it only to pin a fixed main model regardless of the UI.
+
+Other optional per-preset fields: `reference_temperature`,
 `reasoning_effort` (per reference slot), `max_tokens` (reserved; not applied in
 v1 — pi governs the main model's token budget).
 
 ## Behavior notes & limitations (v0.2.0)
 
+- **Main model follows the UI.** By default the main output model is your
+  current UI-selected model (`ctx.model`) — no model switching and no restore.
+  Only when a fixed `aggregator` is configured does MOA temporarily switch to it
+  and then restore.
 - **Path B (command-driven).** No custom provider is registered. Reference and
   summary calls resolve auth via pi's normal mechanism, with dual-path
   compatibility: pi 0.84+ uses `ctx.modelRegistry.complete(...)`; pi 0.81.x
@@ -76,8 +86,9 @@ v1 — pi governs the main model's token budget).
   the bare user prompt. If the summary fails, it degrades to the bare prompt.
 - **One-shot semantics** (`fanout: user_turn`). References run once per `/moa`,
   not per tool-loop iteration.
-- **Model restore.** The pre-MOA model is restored on `agent_settled`. Queued
-  follow-ups during the MOA turn still run on the aggregator before restore.
+- **Model restore.** With a fixed `aggregator`, the pre-MOA model is restored on
+  `agent_settled`; queued follow-ups during the MOA turn still run on the
+  aggregator before restore.
 - **Failure handling.** A failed reference is reported inline and the flow
   continues; if *all* references fail, `/moa` aborts before running the main
   model.

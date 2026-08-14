@@ -1,6 +1,6 @@
 ---
 name: moa
-description: Mixture of Agents workflow for pi. Use /moa <prompt> to run 2 high-intelligence reference models in parallel (single-turn context, no tools) and synthesize their labeled output through the main model with full conversation history. Use when the user wants multiple expert perspectives, a second opinion on a hard problem, debate-style coverage, or higher-quality answers on ambiguous/controversial questions.
+description: Mixture of Agents workflow for pi. Use /moa <prompt> to run 1–3 high-intelligence reference models in parallel (single-turn context, no tools) and synthesize their labeled output through the main model with full conversation history. Use when the user wants multiple expert perspectives, a second opinion on a hard problem, debate-style coverage, or higher-quality answers on ambiguous/controversial questions.
 ---
 
 # MOA (Mixture of Agents)
@@ -21,8 +21,9 @@ normal tool access.
 3. Reference outputs are injected into the main model's input under labeled
    headings (`## 参考模型 N：provider/model`).
 4. The main model answers with full history + reference opinions, and can call
-   tools normally.
-5. When the turn settles, the previously-selected model is restored.
+   tools normally. By default this is the **current UI-selected model**.
+5. Only when a fixed `aggregator` is configured does MOA switch models; in that
+   case the previously-selected model is restored once the turn settles.
 
 ## Commands
 
@@ -34,7 +35,7 @@ normal tool access.
 | `/moa configure [name]` | Interactive create/edit of a preset |
 | `/moa delete <name>` | Delete a preset (with confirmation) |
 | `/moa status` | Show current config and model |
-| `/moa set-main <provider>/<model>` | Set the default preset's main model and switch to it |
+| `/moa set-main <provider>/<model>` | Pin a fixed main model (default: follow the UI model) |
 
 ## When to use /moa
 
@@ -53,10 +54,11 @@ time.
 
 - Config lives at `~/.pi/agent/moa.json` (global). It stores only
   `provider/model` identifiers — **never** API keys.
-- First use: run `/moa` (interactive TUI) to pick reference models and the main
-  model from models that already have configured auth.
-- Reference models and the main model must already have auth configured in pi
-  (`/login <provider>` or env var). Run `/moa status` to inspect.
+- First use: run `/moa` (interactive TUI) to pick reference models from models
+  that already have configured auth. The main model follows your current UI
+  model by default; you can optionally pin a fixed `aggregator`.
+- Reference models (and any fixed aggregator) must already have auth configured
+  in pi (`/login <provider>` or env var). Run `/moa status` to inspect.
 
 Example config schema:
 
@@ -76,8 +78,13 @@ Example config schema:
 }
 ```
 
+The `aggregator` field is optional — omit it to use the current UI model as the
+main output model.
+
 ## Notes / limitations
 
+- The main model is the current UI model by default; a fixed `aggregator` is
+  optional.
 - Reference models do not see raw history or tools. In multi-turn sessions they
   receive a main-model-generated summary of the conversation plus the current
   prompt.

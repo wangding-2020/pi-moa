@@ -4,7 +4,8 @@
 Nous Research Hermes Agent 的 MOA 工作流。
 
 - **1–3 个高智能参考模型**并行运行，每个模型只看到单轮上下文（无工具、无 system prompt）。
-- **1 个主模型（聚合器）**接收带标签的参考意见 + 完整对话历史，正常作答并可使用工具。
+- **1 个主模型**接收带标签的参考意见 + 完整对话历史，正常作答并可使用工具。
+  默认就是**当前界面选择的模型**；也可以选择固定一个聚合器。
 - 模型与鉴权**复用 pi 已有配置**——配置文件只存 `provider/model` 标识，绝不存 API 密钥。
 
 ## 安装
@@ -16,8 +17,8 @@ pi install ./moa
 # 或手动复制到 ~/.pi/agent/extensions/ + ~/.pi/agent/skills/
 ```
 
-首次在交互终端运行 `/moa` 会进入引导向导（选 1–3 个参考模型 + 1 个主模型）。
-配置写入 `~/.pi/agent/moa.json`。
+首次在交互终端运行 `/moa` 会进入引导向导（选 1–3 个参考模型；主模型默认
+跟随当前界面模型，除非你选择固定一个）。配置写入 `~/.pi/agent/moa.json`。
 
 ## 用法
 
@@ -28,7 +29,7 @@ pi install ./moa
 /moa configure [名称]     交互式创建/编辑（默认 "default"）
 /moa delete <名称>        删除一个预设
 /moa status               显示配置与当前模型
-/moa set-main <p>/<m>     设置默认预设的主模型并切换过去
+/moa set-main <p>/<m>     设置固定主输出模型（默认跟随界面模型）
 ```
 
 ## 配置
@@ -50,12 +51,18 @@ pi install ./moa
 }
 ```
 
-每个预设的可选字段：`reference_temperature`、
+`aggregator` 字段是**可选的**。省略时，MOA 直接把当前界面模型作为主输出模型
+（不切换、不恢复）；只有想固定一个主模型（不随界面变化）时才需要设置它。
+
+其余每个预设的可选字段：`reference_temperature`、
 `reasoning_effort`（每个参考槽位）、`max_tokens`（v1 保留未启用——主模型的
 token 预算由 pi 管理）。
 
 ## 行为说明与限制（v0.2.0）
 
+- **主模型跟随界面。** 默认情况下主输出模型就是当前界面模型（`ctx.model`），
+  不切换、不恢复。只有配置了固定 `aggregator` 时，MOA 才会临时切换并在
+  结束后恢复。
 - **路径 B（命令驱动）。** 不注册自定义 provider。参考调用与总结调用通过 pi
   的正常机制解析鉴权，并做了双路径兼容：pi 0.84+ 走
   `ctx.modelRegistry.complete(...)`；pi 0.81.x 回退到 `getApiKeyAndHeaders()`
@@ -68,8 +75,8 @@ token 预算由 pi 管理）。
   当前一句话。总结失败则降级为仅用用户 prompt。
 - **一次性语义**（`fanout: user_turn`）。参考模型每次 `/moa` 只跑一次，
   不会在工具循环中反复调用。
-- **模型恢复。** `/moa` 前的模型会在 `agent_settled` 时恢复；MOA 期间排队
-  的后续步骤仍会在聚合器上跑完再恢复。
+- **模型恢复。** 配置了固定 `aggregator` 时，`/moa` 前的模型会在
+  `agent_settled` 时恢复；MOA 期间排队的后续步骤仍会在聚合器上跑完再恢复。
 - **失败处理。** 单个参考模型失败会内联标注并继续；若全部失败，`/moa`
   会在运行主模型前中止。
 - **无隐私过滤。** 参考输出原样注入主模型（未实现 Hermes 的

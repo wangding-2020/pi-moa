@@ -45,7 +45,9 @@ interface Aggregator {
 
 interface Preset {
   reference_models: RefModel[];
-  aggregator: Aggregator;
+  /** Optional fixed main-model override. When omitted, MOA uses the current
+   *  UI-selected model (`ctx.model`) as the main output model. */
+  aggregator?: Aggregator;
   /** Cap for each reference output. Does NOT cap the aggregator output. */
   reference_max_tokens?: number;
   /** Optional sampling temperature for reference calls. */
@@ -236,7 +238,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 	}
 
 	async function runWizard(ctx: ExtensionCommandContext): Promise<Preset | undefined> {
-		ctx.ui.notify("开始配置 MOA：选择参考模型与主输出模型", "info");
+		ctx.ui.notify("开始配置 MOA：选择参考模型（主输出模型默认跟随界面）", "info");
 
 		const refs: RefModel[] = [];
 
@@ -257,8 +259,16 @@ export default function moaExtension(pi: ExtensionAPI) {
 			}
 		}
 
-		const agg = await pickModel(ctx, "选择主输出模型（负责最终回答与工具调用）");
-		if (!agg) return undefined;
+		// 主输出模型默认跟随当前界面模型；可选指定固定主模型（override）。
+		const wantOverride = await ctx.ui.confirm(
+			"主输出模型",
+			"默认情况下，MOA 的主输出模型直接使用当前界面模型（推荐，避免与界面模型冲突）。\n是否要指定一个固定主输出模型？",
+		);
+		let agg: Aggregator | undefined;
+		if (wantOverride) {
+			agg = await pickModel(ctx, "选择固定主输出模型（覆盖界面模型）");
+			if (!agg) return undefined;
+		}
 
 		const preset: Preset = {
 			reference_models: refs,
@@ -267,7 +277,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 		};
 
 		const summary = [
-			`主输出模型：${labelOf(agg)}`,
+			`主输出模型：${agg ? labelOf(agg) : "跟随当前界面模型"}`,
 			`参考模型：${refs.map(labelOf).join("、")}`,
 			`参考输出上限：${preset.reference_max_tokens} tokens`,
 			`配置将写入：${CONFIG_PATH}`,
@@ -450,12 +460,21 @@ export default function moaExtension(pi: ExtensionAPI) {
 		const refs = preset.reference_models.slice(0, MAX_REF_MODELS);
 		const maxTokens = preset.reference_max_tokens ?? DEFAULT_REF_MAX_TOKENS;
 
-		// 提前解析并校验主输出模型：需求 3 需要先用它总结对话上下文。
-		const aggregatorModel = findModel(ctx, preset.aggregator.provider, preset.aggregator.model);
+		// 解析主输出模型：配置了 aggregator 用固定 override，否则用当前界面模型。
+		const aggregatorModel = preset.aggregator
+			? findModel(ctx, preset.aggregator.provider, preset.aggregator.model)
+			: ctx.model;
+		const aggregatorLabel = preset.aggregator
+			? labelOf(preset.aggregator)
+			: aggregatorModel
+				? modelLabel(aggregatorModel)
+				: "（当前界面模型）";
 		if (!aggregatorModel) {
 			ctx.ui.setStatus("moa", undefined);
 			ctx.ui.notify(
-				`主输出模型 ${labelOf(preset.aggregator)} 在 registry 中不存在，请 /moa configure 重新选择。`,
+				preset.aggregator
+					? `主输出模型 ${labelOf(preset.aggregator)} 在 registry 中不存在，请 /moa configure 重新选择。`
+					: "当前未选择界面模型。请先用 /model 选择模型，或 /moa configure 指定固定主输出模型。",
 				"error",
 			);
 			return;
@@ -463,7 +482,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 		if (!ctx.modelRegistry.hasConfiguredAuth(aggregatorModel)) {
 			ctx.ui.setStatus("moa", undefined);
 			ctx.ui.notify(
-				`主输出模型 ${labelOf(preset.aggregator)} 无已配置鉴权，请 /login ${preset.aggregator.provider}。`,
+				`主输出模型 ${aggregatorLabel} 无已配置鉴权，请 /login ${aggregatorModel.provider}。`,
 				"error",
 			);
 			return;
@@ -503,16 +522,19 @@ export default function moaExtension(pi: ExtensionAPI) {
 		}
 
 		const originalModel = ctx.model;
+		// 只有显式 override（配置了 aggregator）且与当前模型不同时才需要切换；
+		// 未配置 aggregator 时主模型就是当前界面模型，无需切换、无需恢复。
 		const needSwitch =
-			!originalModel ||
-			originalModel.provider !== aggregatorModel.provider ||
-			originalModel.id !== aggregatorModel.id;
+			!!preset.aggregator &&
+			(!originalModel ||
+				originalModel.provider !== aggregatorModel.provider ||
+				originalModel.id !== aggregatorModel.id);
 
 		if (needSwitch) {
 			const switched = await pi.setModel(aggregatorModel);
 			if (!switched) {
 				ctx.ui.setStatus("moa", undefined);
-				ctx.ui.notify(`主输出模型 ${labelOf(preset.aggregator)} 无 API Key，已中止。`, "error");
+				ctx.ui.notify(`主输出模型 ${aggregatorLabel} 无 API Key，已中止。`, "error");
 				return;
 			}
 			pendingRestore = originalModel;
@@ -560,7 +582,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 			"/moa configure [name]    交互式创建/编辑预设（默认 default）",
 			"/moa delete <name>       删除预设",
 			"/moa status              显示当前配置与模型",
-			"/moa set-main <p>/<m>    设置默认预设主输出模型并立即切换",
+			"/moa set-main <p>/<m>    设置固定主输出模型（默认跟随界面模型）",
 		];
 		ctx.ui.notify(lines.join("\n"), "info");
 	}
@@ -583,7 +605,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 				for (const [name, p] of Object.entries(cfg.presets)) {
 					const star = name === (cfg.default_preset ?? DEFAULT_PRESET_NAME) ? "  [默认]" : "";
 					lines.push(`${name}${star}`);
-					lines.push(`  主模型：${labelOf(p.aggregator)}`);
+					lines.push(`  主模型：${p.aggregator ? labelOf(p.aggregator) : "跟随当前界面模型"}`);
 					lines.push(`  参考：${p.reference_models.map(labelOf).join("、")}`);
 				}
 				ctx.ui.notify(lines.join("\n"), "info");
@@ -639,7 +661,7 @@ export default function moaExtension(pi: ExtensionAPI) {
 				const cur = ctx.model ? modelLabel(ctx.model) : "（未选择）";
 				const lines = [
 					`默认预设：${name}`,
-					`主输出模型：${preset ? labelOf(preset.aggregator) : "（未配置）"}`,
+					`主输出模型：${preset ? (preset.aggregator ? labelOf(preset.aggregator) : "跟随当前界面模型") : "（未配置）"}`,
 					`参考模型：${preset ? preset.reference_models.map(labelOf).join("、") : "（未配置）"}`,
 					`当前模型：${cur}`,
 					`配置文件：${CONFIG_PATH}`,
@@ -663,8 +685,8 @@ export default function moaExtension(pi: ExtensionAPI) {
 					return;
 				}
 				const ok = await ctx.ui.confirm(
-					"设置主输出模型",
-					`将默认预设主输出模型设为 ${target} 并立即切换？`,
+					"设置固定主输出模型",
+					`将默认预设的固定主输出模型设为 ${target} 并立即切换？（设为固定后不再跟随界面模型）`,
 				);
 				if (!ok) return;
 				const cfg: MoaConfig = loadConfig() ?? { presets: {} };
