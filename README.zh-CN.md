@@ -86,15 +86,17 @@ pi install ./moa
 `reasoning_effort`（每个参考槽位）、`max_tokens`（v1 保留未启用——主模型的
 token 预算由 pi 管理）。
 
-## 行为说明与限制（v0.3.0）
+## 行为说明与限制（v0.3.2）
 
 - **主模型跟随界面。** 默认情况下主输出模型就是当前界面模型（`ctx.model`），
   不切换、不恢复。只有配置了固定 `aggregator` 时，MOA 才会临时切换并在
   结束后恢复。
 - **自动模式。** `/moa-auto` 切换一个持久的「每条消息都走 MOA」状态。它通过
-  pi 的 `input` 事件（`source === "interactive"`）在 agent 循环前把普通输入
-  改写成 MOA 消息。斜杠命令与 `/moa` 内部 `sendUserMessage` 的调用不受影响，
-  因此不会双重 fan-out。开启时状态栏显示 `MOA 自动：开`。
+  pi 的 `input` 事件，同时拦截 TUI（`source === "interactive"`）与 pi-web 等
+  web/RPC 界面（`source === "rpc"`）的输入，在 agent 循环前把普通输入改写
+  成 MOA 消息。斜杠命令与 `/moa` 内部 `sendUserMessage`
+  （`source === "extension"`）不受影响，因此不会双重 fan-out。开启时状态栏
+  显示 `MOA 自动：开`。
 - **可滚动选择器。** 配置向导使用可滚动的 `SelectList`（最多显示 10 项 +
   `(n/总数)` 指示器）而非 `ctx.ui.select`，模型列表再长也不会撑爆窗口。
 - **对话总结（多轮）。** 会话已有历史时，`/moa` 会先让主模型总结

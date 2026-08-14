@@ -96,18 +96,19 @@ Other optional per-preset fields: `reference_temperature`,
 `reasoning_effort` (per reference slot), `max_tokens` (reserved; not applied in
 v1 — pi governs the main model's token budget).
 
-## Behavior notes & limitations (v0.3.0)
+## Behavior notes & limitations (v0.3.2)
 
 - **Main model follows the UI.** By default the main output model is your
   current UI-selected model (`ctx.model`) — no model switching and no restore.
   Only when a fixed `aggregator` is configured does MOA temporarily switch to it
   and then restore.
 - **Auto mode.** `/moa-auto` toggles a persistent "every message runs MOA"
-  state. It intercepts interactive input (pi's `input` event,
-  `source === "interactive"`) and rewrites it into the MOA message before the
-  agent loop. Slash commands and `/moa`'s internal `sendUserMessage` calls are
-  unaffected, so there is no double fan-out. The status bar shows
-  `MOA 自动：开` while active.
+  state. It intercepts user input from both the TUI (`source === "interactive"`)
+  and web/RPC frontends such as pi-web (`source === "rpc"`) and rewrites it
+  into the MOA message before the agent loop. Slash commands and `/moa`'s
+  internal `sendUserMessage` calls (`source === "extension"`) are unaffected,
+  so there is no double fan-out. The status bar shows `MOA 自动：开` while
+  active.
 - **Scrollable picker.** The config wizard uses a scrollable `SelectList`
   (max 10 visible + `(n/total)` indicator) instead of `ctx.ui.select`, so long
   model lists no longer overflow the window.

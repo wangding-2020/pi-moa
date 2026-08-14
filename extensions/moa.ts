@@ -901,12 +901,12 @@ export default function moaExtension(pi: ExtensionAPI) {
 		}
 	});
 
-	// 自动模式：拦截交互输入，把普通消息改写为 MOA 组装消息（参考模型并行 + 主模型）。
-	// 只处理 source === "interactive"：斜杠命令在到达这里前已被命令处理器接管，
-	// 而 /moa 命令内部用 sendUserMessage（source === "extension"）发送的组装消息
-	// 不会再次触发 fan-out，从而避免双重 MOA。
+	// 自动模式：拦截用户输入，把普通消息改写为 MOA 组装消息（参考模型并行 + 主模型）。
+	// 处理 interactive（TUI）与 rpc（pi-web 等远端界面）两种来源；斜杠命令在到达
+	// 这里前已被命令处理器接管，而 /moa 命令内部用 sendUserMessage（source ===
+	// "extension"）发送的组装消息不会再次触发 fan-out，从而避免双重 MOA。
 	pi.on("input", async (event, ctx) => {
-		if (event.source !== "interactive") return;
+		if (event.source === "extension") return;
 		const cfg = loadConfig();
 		if (!cfg?.auto_mode) return;
 		const prompt = event.text.trim();
