@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "Mixture of Agents for pi: run multiple high-intelligence reference models in parallel, then synthesize with a main model that keeps full conversation context.",
   "keywords": ["pi-package", "moa", "mixture-of-agents"],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "homepage": "https://gitee.com/zhuli2/pi-moa",
   "repository": {
     "type": "git",
